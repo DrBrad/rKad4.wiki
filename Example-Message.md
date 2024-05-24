@@ -1,0 +1,158 @@
+Creating your own message type
+-----
+
+You will first need to create a request type and a response type. Here is an example of how to create a message.
+
+> [!NOTE]
+> We recommend you set the method as all lowercase string as ping and find_node are already set this way. This is a case sensative protocol.
+
+```rust
+
+#[derive(Clone)]
+pub struct Name {
+    uid: Option<UID>,
+    tid: [u8; TID_LENGTH],
+    public: Option<SocketAddr>,
+    destination: Option<SocketAddr>,
+    origin: Option<SocketAddr>
+}
+
+impl Name {
+
+    pub fn new(tid: [u8; TID_LENGTH]) -> Self {
+        Self {
+            uid: None,
+            tid,
+            public: None,
+            destination: None,
+            origin: None
+        }
+    }
+}
+
+impl Default for PingRequest {
+
+    fn default() -> Self {
+        Self {
+            uid: None,
+            tid: [0u8; TID_LENGTH],
+            public: None,
+            destination: None,
+            origin: None
+        }
+    }
+}
+
+impl MessageBase for Name {
+
+    fn set_uid(&mut self, uid: UID) {
+        self.uid = Some(uid);
+    }
+
+    fn get_uid(&self) -> Option<UID> {
+        self.uid
+    }
+
+    fn set_transaction_id(&mut self, tid: [u8; TID_LENGTH]) {
+        self.tid = tid;
+    }
+
+    fn get_transaction_id(&self) -> &[u8; TID_LENGTH] {
+        &self.tid
+    }
+
+    fn set_public(&mut self, public: SocketAddr) {
+        self.public = Some(public);
+    }
+
+    fn get_public(&self) -> Option<SocketAddr> {
+        self.public
+    }
+
+    fn set_destination(&mut self, destination: SocketAddr) {
+        self.destination = Some(destination);
+    }
+
+    fn get_destination(&self) -> Option<SocketAddr> {
+        self.destination
+    }
+
+    fn set_origin(&mut self, origin: SocketAddr) {
+        self.origin = Some(origin);
+    }
+
+    fn get_origin(&self) -> Option<SocketAddr> {
+        self.origin
+    }
+
+    fn get_type(&self) -> MessageType {
+        MessageType::ReqMsg
+    }
+
+    fn encode(&self) -> BencodeObject {
+        let mut ben = BencodeObject::new();
+
+        ben.put(TID_KEY, self.tid.clone());
+        ben.put("v", "1.0");
+        ben.put(TYPE_KEY, self.get_type().rpc_type_name());
+
+        ben.put(self.get_type().rpc_type_name(), self.get_method());
+        ben.put(self.get_type().inner_key(), BencodeObject::new());
+        ben.get_object_mut(self.get_type().inner_key()).unwrap().put("id", self.uid.unwrap().bid.clone());
+
+        ben
+    }
+
+    fn decode(&mut self, ben: &BencodeObject) -> Result<(), MessageException> {
+        if !ben.contains_key(self.get_type().inner_key()) {
+            return Err(MessageException::new("Protocol Error, such as a malformed packet.", 203));
+        }
+
+        if !ben.get_object(self.get_type().inner_key()).unwrap().contains_key("id") {
+            return Err(MessageException::new("Protocol Error, such as a malformed packet.", 203));
+        }
+
+        let mut bid = [0u8; ID_LENGTH];
+        bid.copy_from_slice(&ben.get_object(self.get_type().inner_key()).unwrap().get_bytes("id").unwrap()[..ID_LENGTH]);
+        self.uid = Some(UID::from(bid));
+
+        Ok(())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+impl MethodMessageBase for Name {
+
+    fn get_method(&self) -> &str {
+        "name"
+    }
+
+    fn upcast(&self) -> &dyn MessageBase {
+        self
+    }
+
+    fn upcast_mut(&mut self) -> &mut dyn MessageBase {
+        self
+    }
+
+    fn dyn_clone(&self) -> Box<dyn MethodMessageBase> {
+        Box::new(self.clone())
+    }
+}
+```
+
+Registering Message
+-----
+
+After you have created your class you need Kademlia to recognize your newly created message. You can do so by registering the message here is an example.
+```rust
+let kad = Kademlia::new();
+kad.get_server().lock().unwrap().register_message(|| Box::new(Name::default()));
+```
